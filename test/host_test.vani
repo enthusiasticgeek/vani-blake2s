@@ -1,0 +1,142 @@
+// Host tests for vani-blake2s. Run with:
+//   vanic run test/host_test.vani
+//   vanic run test/host_test.vani --backend=c
+// Vectors: RFC 7693 Appendix B ("abc") and Appendix E (the self-test grand
+// hash over all digest/input lengths, keyed and unkeyed), the BLAKE2
+// reference keyed KAT (key 00..1f), and HMAC / WireGuard-KDF values from
+// Python's hashlib + hmac (tools/vectors.py regenerates them).
+use "../src/lib.vani";
+
+fn exp_grand() -> [u8; 32] { return [0x6a as u8, 0x41, 0x1f, 0x08, 0xce, 0x25, 0xad, 0xcd, 0xfb, 0x02, 0xab, 0xa6, 0x41, 0x45, 0x1c, 0xec, 0x53, 0xc5, 0x98, 0xb2, 0x4f, 0x4f, 0xc7, 0x87, 0xfb, 0xdc, 0x88, 0x79, 0x7f, 0x4c, 0x1d, 0xfe]; }
+fn exp_kat0() -> [u8; 32] { return [0x48 as u8, 0xa8, 0x99, 0x7d, 0xa4, 0x07, 0x87, 0x6b, 0x3d, 0x79, 0xc0, 0xd9, 0x23, 0x25, 0xad, 0x3b, 0x89, 0xcb, 0xb7, 0x54, 0xd8, 0x6a, 0xb7, 0x1a, 0xee, 0x04, 0x7a, 0xd3, 0x45, 0xfd, 0x2c, 0x49]; }
+fn exp_kat255() -> [u8; 32] { return [0x3f as u8, 0xb7, 0x35, 0x06, 0x1a, 0xbc, 0x51, 0x9d, 0xfe, 0x97, 0x9e, 0x54, 0xc1, 0xee, 0x5b, 0xfa, 0xd0, 0xa9, 0xd8, 0x58, 0xb3, 0x31, 0x5b, 0xad, 0x34, 0xbd, 0xe9, 0x99, 0xef, 0xd7, 0x24, 0xdd]; }
+fn exp_abc() -> [u8; 32] { return [0x50 as u8, 0x8c, 0x5e, 0x8c, 0x32, 0x7c, 0x14, 0xe2, 0xe1, 0xa7, 0x2b, 0xa3, 0x4e, 0xeb, 0x45, 0x2f, 0x37, 0x45, 0x8b, 0x20, 0x9e, 0xd6, 0x3a, 0x29, 0x4d, 0x99, 0x9b, 0x4c, 0x86, 0x67, 0x59, 0x82]; }
+fn exp_hmac() -> [u8; 32] { return [0xf9 as u8, 0x32, 0x15, 0xbb, 0x90, 0xd4, 0xaf, 0x4c, 0x30, 0x61, 0xcd, 0x93, 0x2f, 0xb1, 0x69, 0xfb, 0x8b, 0xb8, 0xa9, 0x1d, 0x0b, 0x40, 0x22, 0xba, 0xea, 0x12, 0x71, 0xe1, 0x32, 0x3c, 0xd9, 0xa0]; }
+fn exp_hmac_long() -> [u8; 32] { return [0xc4 as u8, 0xc9, 0x52, 0x71, 0x90, 0x5c, 0x6f, 0x69, 0xc1, 0xdd, 0x7c, 0x6f, 0xbc, 0x0c, 0xb3, 0x73, 0x54, 0x57, 0xa6, 0x60, 0xcc, 0xc2, 0xc4, 0x37, 0x0f, 0x28, 0x82, 0x5e, 0x7a, 0xbe, 0xf5, 0xaf]; }
+fn exp_ck() -> [u8; 32] { return [0x60 as u8, 0xe2, 0x6d, 0xae, 0xf3, 0x27, 0xef, 0xc0, 0x2e, 0xc3, 0x35, 0xe2, 0xa0, 0x25, 0xd2, 0xd0, 0x16, 0xeb, 0x42, 0x06, 0xf8, 0x72, 0x77, 0xf5, 0x2d, 0x38, 0xd1, 0x98, 0x8b, 0x78, 0xcd, 0x36]; }
+fn exp_t1() -> [u8; 32] { return [0x6f as u8, 0xf6, 0x6e, 0x10, 0xab, 0x4a, 0x55, 0xac, 0x81, 0x44, 0xa8, 0x67, 0xfc, 0xd9, 0xf8, 0xee, 0x64, 0xd4, 0xbd, 0x62, 0x39, 0x22, 0x33, 0x38, 0xcb, 0x34, 0x37, 0xcf, 0x08, 0x5a, 0xb0, 0x31]; }
+fn exp_t2() -> [u8; 32] { return [0x20 as u8, 0x3b, 0x22, 0xd6, 0x3d, 0x63, 0xe3, 0x5c, 0xeb, 0xb9, 0xe4, 0x02, 0x10, 0xcf, 0x8c, 0x1d, 0x7f, 0x90, 0x87, 0x94, 0x28, 0xa4, 0xc7, 0x66, 0xcd, 0xa9, 0xef, 0x34, 0xbb, 0x29, 0x93, 0x98]; }
+fn exp_t3() -> [u8; 32] { return [0x35 as u8, 0xa7, 0xb2, 0xfc, 0x3e, 0x4f, 0x59, 0xdb, 0x34, 0x1d, 0xbe, 0x58, 0x8e, 0x3b, 0x75, 0x89, 0x79, 0x80, 0xc4, 0x63, 0xd5, 0xbb, 0xb8, 0x55, 0xf8, 0xed, 0x81, 0x34, 0xff, 0x40, 0x13, 0x3a]; }
+
+fn eq32(a: ref [u8], b: ref [u8; 32]) -> bool {
+  let i: u64 = 0;
+  while i < 32 { if a[i] != b[i as i64] { return false; } i = i + 1; }
+  return true;
+}
+
+// RFC 7693 Appendix E selftest_seq
+fn seq(out: mut ref [u8], seed: u32) -> i64 {
+  let a: u32 = wrapping_mul(0xDEAD4BAD as u32, seed);
+  let b: u32 = 1 as u32;
+  let i: u64 = 0;
+  while i < len(out) {
+    let t: u32 = wrapping_add(a, b);
+    a = b; b = t;
+    out[i] = (t >> (24 as u32)) as u8;
+    i = i + 1;
+  }
+  return 0;
+}
+
+fn rfc7693_selftest() -> bool {
+  let outlens: [u64; 4] = [16 as u64, 20, 28, 32];
+  let inlens: [u64; 6] = [0 as u64, 3, 64, 65, 255, 1024];
+  let none: [u8; 1] = [0 as u8; 1];
+  let st: [u8; 112] = [0 as u8; 112];
+  let _ = blake2s_init(mut ref st, 32, slice(ref none, 0, 0));
+  let inb: [u8; 1024] = [0 as u8; 1024];
+  let md: [u8; 32] = [0 as u8; 32];
+  let key: [u8; 32] = [0 as u8; 32];
+  let i: i64 = 0;
+  while i < 4 {
+    let ol: u64 = outlens[i];
+    let j: i64 = 0;
+    while j < 6 {
+      let il: u64 = inlens[j];
+      let _ = seq(slice(mut ref inb, 0, il), il as u32);
+      let _ = blake2s(slice(mut ref md, 0, ol), slice(ref none, 0, 0), slice(ref inb, 0, il));
+      let _ = blake2s_update(mut ref st, slice(ref md, 0, ol));
+      let _ = seq(slice(mut ref key, 0, ol), ol as u32);
+      let _ = blake2s(slice(mut ref md, 0, ol), slice(ref key, 0, ol), slice(ref inb, 0, il));
+      let _ = blake2s_update(mut ref st, slice(ref md, 0, ol));
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  let _ = blake2s_final(mut ref st, mut ref md);
+  let e: [u8; 32] = exp_grand();
+  return eq32(ref md, ref e);
+}
+
+fn main() -> i64 {
+  let none: [u8; 1] = [0 as u8; 1];
+  let out: [u8; 32] = [0 as u8; 32];
+  let abc: [u8; 3] = [0x61 as u8, 0x62, 0x63];
+  let _ = blake2s(mut ref out, slice(ref none, 0, 0), ref abc);
+  let e: [u8; 32] = exp_abc();
+  assert eq32(ref out, ref e);
+
+  assert rfc7693_selftest();
+
+  let key: [u8; 32] = [0 as u8; 32];
+  let data: [u8; 255] = [0 as u8; 255];
+  let i: i64 = 0;
+  while i < 32 { key[i] = i as u8; i = i + 1; }
+  i = 0;
+  while i < 255 { data[i] = i as u8; i = i + 1; }
+  let _ = blake2s(mut ref out, ref key, slice(ref data, 0, 0));
+  e = exp_kat0();
+  assert eq32(ref out, ref e);
+  let _ = blake2s(mut ref out, ref key, ref data);
+  e = exp_kat255();
+  assert eq32(ref out, ref e);
+
+  // streaming in uneven pieces (1, 63, 64, 127) equals one shot
+  let st: [u8; 112] = [0 as u8; 112];
+  let _ = blake2s_init(mut ref st, 32, ref key);
+  let _ = blake2s_update(mut ref st, slice(ref data, 0, 1));
+  let _ = blake2s_update(mut ref st, slice(ref data, 1, 64));
+  let _ = blake2s_update(mut ref st, slice(ref data, 64, 128));
+  let _ = blake2s_update(mut ref st, slice(ref data, 128, 128));
+  let _ = blake2s_update(mut ref st, slice(ref data, 128, 255));
+  let _ = blake2s_final(mut ref st, mut ref out);
+  assert eq32(ref out, ref e);
+
+  // bad parameters
+  let big: [u8; 33] = [0 as u8; 33];
+  assert blake2s_init(mut ref st, 0, slice(ref none, 0, 0)) == (0 - 1);
+  assert blake2s_init(mut ref st, 33, slice(ref none, 0, 0)) == (0 - 1);
+  assert blake2s_init(mut ref st, 32, ref big) == (0 - 1);
+  assert blake2s_init(slice(mut ref st, 0, 111), 32, slice(ref none, 0, 0)) == (0 - 1);
+
+  let hk: [u8; 3] = [107 as u8, 101, 121];
+  let fox: [u8; 43] = [84 as u8, 104, 101, 32, 113, 117, 105, 99, 107, 32, 98, 114, 111, 119, 110, 32, 102, 111, 120, 32, 106, 117, 109, 112, 115, 32, 111, 118, 101, 114, 32, 116, 104, 101, 32, 108, 97, 122, 121, 32, 100, 111, 103];
+  let _ = hmac_blake2s(mut ref out, ref hk, ref fox);
+  e = exp_hmac();
+  assert eq32(ref out, ref e);
+  let lk: [u8; 100] = [0 as u8; 100];
+  let lm: [u8; 200] = [0 as u8; 200];
+  i = 0;
+  while i < 200 { if i < 100 { lk[i] = i as u8; } lm[i] = i as u8; i = i + 1; }
+  let _ = hmac_blake2s(mut ref out, ref lk, ref lm);
+  e = exp_hmac_long();
+  assert eq32(ref out, ref e);
+
+  // WireGuard: initial chaining key, then KDF3 over a 32-byte input
+  let noise: [u8; 37] = [78 as u8, 111, 105, 115, 101, 95, 73, 75, 112, 115, 107, 50, 95, 50, 53, 53, 49, 57, 95, 67, 104, 97, 67, 104, 97, 80, 111, 108, 121, 95, 66, 76, 65, 75, 69, 50, 115];
+  let ck: [u8; 32] = [0 as u8; 32];
+  let _ = blake2s(mut ref ck, slice(ref none, 0, 0), ref noise);
+  e = exp_ck();
+  assert eq32(ref ck, ref e);
+  let o1: [u8; 32] = [0 as u8; 32];
+  let o2: [u8; 32] = [0 as u8; 32];
+  let o3: [u8; 32] = [0 as u8; 32];
+  assert wg_kdf(3, mut ref o1, mut ref o2, mut ref o3, ref ck, ref key) == 0;
+  e = exp_t1(); assert eq32(ref o1, ref e);
+  e = exp_t2(); assert eq32(ref o2, ref e);
+  e = exp_t3(); assert eq32(ref o3, ref e);
+  assert wg_kdf(4, mut ref o1, mut ref o2, mut ref o3, ref ck, ref key) == (0 - 1);
+
+  print "blake2s: RFC 7693 + keyed KAT + HMAC + WireGuard KDF PASS";
+  return 0;
+}
